@@ -1783,9 +1783,9 @@ tr:hover td { background: var(--bg-subtle); }
                       <div style="margin-bottom:4px;">${statusBadge(p.status)}</div>
                       ${p.status === 'approved' || p.status === 'sent_to_production' || p.status === 'produced' ? `
                         <div style="font-size:11.5px;"><strong>${esc(chosen ? chosen.name : 'Modelo escolhido')}</strong></div>
-                        <div style="font-size:11px;color:var(--text-muted);">Por ${esc(p.approved_by)} em ${fmtDateBR(p.approved_at)}${p.sent_at ? ` • Enviado em ${fmtDateBR(p.sent_at)}` : ''}</div>
+                        <div style="font-size:11px;color:var(--text-muted);">Por ${esc(p.approved_by)} em ${fmtDateBR(p.approved_at)}</div>
                         ${p.approval_sha256 ? `<div style="font-family:monospace;font-size:10px;color:var(--text-muted);">SHA-256: ${esc(p.approval_sha256.slice(0, 16))}…</div>` : ''}
-                      ` : (p.status === 'rejected_all' ? `<div style="font-size:11px;color:var(--text-muted);">Por ${esc(p.approved_by)} em ${fmtDateBR(p.approved_at)}${p.sent_at ? ` • Enviado em ${fmtDateBR(p.sent_at)}` : ''}</div>` : '<div style="font-size:11px;color:var(--text-muted);">Aguardando escolha do cliente</div>')}
+                      ` : (p.status === 'rejected_all' ? `<div style="font-size:11px;color:var(--text-muted);">Por ${esc(p.approved_by)} em ${fmtDateBR(p.approved_at)}</div>` : '<div style="font-size:11px;color:var(--text-muted);">Aguardando escolha do cliente</div>')}
                     </td>
                     <td style="max-width:260px;">
                       ${p.comment_text ? `<div class="subtle-box" style="padding:6px 8px;font-size:11.5px;">${commOpt ? `<strong>${esc(commOpt.name)}:</strong> ` : '<strong>Geral:</strong> '}${esc(p.comment_text)}</div>` : '<span style="color:var(--text-muted);font-size:11.5px;">—</span>'}
@@ -1829,7 +1829,7 @@ tr:hover td { background: var(--bg-subtle); }
             <div style="width:46px;height:46px;border-radius:50%;background:var(--bg-card);display:flex;align-items:center;justify-content:center;color:var(--ok);">${IC.check}</div>
             <div style="font-size:18px;font-weight:700;color:var(--ok);">Modelo aprovado e enviado para a produção</div>
             <div style="font-size:13px;color:var(--text-secondary);">
-              Modelo escolhido: <strong>${esc(chosen.name)}</strong> • Aprovado por <strong>${esc(p.approved_by)}</strong> em ${fmtDateBR(p.approved_at)}${p.sent_at ? ` • Enviado em ${fmtDateBR(p.sent_at)}` : ''}
+              Modelo escolhido: <strong>${esc(chosen.name)}</strong> • Aprovado por <strong>${esc(p.approved_by)}</strong> em ${fmtDateBR(p.approved_at)}
             </div>
             ${p.approval_sha256 ? `<div class="hash-mono" style="font-size:10.5px;">SHA-256: ${esc(p.approval_sha256)}</div>` : ''}
           </div>
