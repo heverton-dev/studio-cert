@@ -1,4 +1,4 @@
-const CACHE = 'studio-cert-v1';
+const CACHE = 'studio-cert-v2';
 const ASSETS = ['/manifest.json', '/favicon.svg', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

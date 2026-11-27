@@ -897,7 +897,7 @@ tr:hover td { background: var(--bg-subtle); }
   const state = {
     theme: localStorage.getItem('studio_cert_theme') || 'light',
     caps: { authenticated: false, username: '', app_url: window.location.origin, default_issuer: 'Conexão Implantes', ai_gemini_enabled: false, ai_openai_enabled: false, whatsapp_api_ready: false },
-    tab: 'batches',
+    tab: localStorage.getItem('studio_cert_tab') || 'batches',
     authMode: 'login',
     batches: [],
     selectedBatch: null,
@@ -1024,6 +1024,53 @@ tr:hover td { background: var(--bg-subtle); }
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
     }, true);
+  }
+
+
+  const DRAFT_LS_KEY = 'studio_cert_draft_v1';
+  let _autoSaveTimer = null;
+
+  function buildDraftPayload() {
+    return {
+      batch_name: state.batchName || state.design.course_title,
+      reference_date_iso: state.referenceDateISO,
+      allow_public_pdf: state.allowPublicPDF,
+      design: state.design,
+      recipients: state.recipients,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  async function persistDraftNow(showToast = false) {
+    const payload = buildDraftPayload();
+    try { localStorage.setItem(DRAFT_LS_KEY, JSON.stringify(payload)); } catch (_) {}
+    if (!state.caps.authenticated) return;
+    try {
+      await fetch('/api/draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true,
+      });
+      if (showToast) toast('Progresso salvo no servidor!');
+    } catch (err) {
+      if (showToast) toast('Salvo localmente (erro ao sincronizar servidor).');
+    }
+  }
+
+  function scheduleAutoSave() {
+    try { localStorage.setItem(DRAFT_LS_KEY, JSON.stringify(buildDraftPayload())); } catch (_) {}
+    clearTimeout(_autoSaveTimer);
+    _autoSaveTimer = setTimeout(() => { persistDraftNow(false); }, 700);
+  }
+
+  function applyDraftObject(dr) {
+    if (!dr || !dr.design) return;
+    state.batchName = dr.batch_name || state.batchName;
+    state.referenceDateISO = dr.reference_date_iso || state.referenceDateISO;
+    state.allowPublicPDF = dr.allow_public_pdf !== false;
+    state.design = { ...state.design, ...dr.design };
+    if (dr.recipients && dr.recipients.length) state.recipients = dr.recipients;
   }
 
   function applyTheme() { document.documentElement.setAttribute('data-theme', state.theme); localStorage.setItem('studio_cert_theme', state.theme); }
@@ -1158,16 +1205,15 @@ tr:hover td { background: var(--bg-subtle); }
     state.batches = batches || []; state.assets = assets || []; state.templates = templates || []; state.proofs = proofs || [];
     state._lastProofsHash = JSON.stringify(state.proofs);
     if (loadDraftOnce) {
-      try {
-        const res = await api('/api/draft');
-        if (res && res.draft && res.draft.design) {
-          state.batchName = res.draft.batch_name || state.batchName;
-          state.referenceDateISO = res.draft.reference_date_iso || state.referenceDateISO;
-          state.allowPublicPDF = res.draft.allow_public_pdf !== false;
-          state.design = { ...state.design, ...res.draft.design };
-          if (res.draft.recipients && res.draft.recipients.length) state.recipients = res.draft.recipients;
-        }
-      } catch (_) {}
+      let srvDraft = null, lsDraft = null;
+      try { const res = await api('/api/draft'); if (res && res.draft && res.draft.design) srvDraft = res.draft; } catch (_) {}
+      try { const raw = localStorage.getItem(DRAFT_LS_KEY); if (raw) lsDraft = JSON.parse(raw); } catch (_) {}
+      if (srvDraft && lsDraft) {
+        const tSrv = Date.parse(srvDraft.updated_at || 0) || 0;
+        const tLs = Date.parse(lsDraft.updated_at || 0) || 0;
+        applyDraftObject(tLs > tSrv ? lsDraft : srvDraft);
+      } else if (srvDraft) applyDraftObject(srvDraft);
+      else if (lsDraft) applyDraftObject(lsDraft);
     }
   }
   async function openBatch(id) {
@@ -1815,7 +1861,7 @@ tr:hover td { background: var(--bg-subtle); }
   }
 
   function renderPublicProofView(p) {
-    const isCreator = Boolean(state.proofCreatorView || state.caps.authenticated);
+    const isCreator = Boolean(state.proofCreatorView);
     const isSentLocked = p.status === 'sent_to_production' || p.status === 'produced';
     const isApproved = p.status === 'approved';
     const isRejectedAll = p.status === 'rejected_all';
@@ -1902,7 +1948,13 @@ tr:hover td { background: var(--bg-subtle); }
                     <button class="btn btn-sm" style="width:100%;" data-open-proof-opt="${opt.id}">${IC.eye} Ver Modelo Aprovado</button>
                     ${!isCreator ? `<button class="btn btn-primary btn-sm" style="width:100%;" id="btnSendApprovedProd">${IC.check} Enviar Modelo Aprovado</button>` : ''}
                   </div>
-                ` : `<button class="btn btn-sm" style="width:100%;" data-open-proof-opt="${opt.id}">${IC.eye} Visualizar</button>`}
+                ` : (!isCreator && p.status === 'pending' ? `
+                  <div style="display:flex;gap:5px;">
+                    <button class="btn btn-sm" style="flex:1;" data-open-proof-opt="${opt.id}">${IC.eye} Ver</button>
+                    <button class="btn btn-sm" style="flex:1;" data-card-comment-opt="${opt.id}">${IC.msg} Comentar</button>
+                    <button class="btn btn-primary btn-sm" style="flex:1.1;" data-card-approve-opt="${opt.id}">${IC.check} Aprovar</button>
+                  </div>
+                ` : `<button class="btn btn-sm" style="width:100%;" data-open-proof-opt="${opt.id}">${IC.eye} Visualizar</button>`)}
               </div>
             </div>
           `;
@@ -2281,7 +2333,7 @@ tr:hover td { background: var(--bg-subtle); }
   }
 
   function bindPublicProofEvents(p) {
-    const isCreator = Boolean(state.proofCreatorView || state.caps.authenticated);
+    const isCreator = Boolean(state.proofCreatorView);
     const isSentLocked = p.status === 'sent_to_production' || p.status === 'produced';
     const sampleCert = {
       recipient_name: (p.recipients && p.recipients[0] && p.recipients[0].name) || 'Amanda Citelli Plantier Ricardo',
@@ -2345,6 +2397,60 @@ tr:hover td { background: var(--bg-subtle); }
         };
         openModal('proofActionModal');
       });
+    }
+
+
+    // Direct card Aprovar & Comentar handlers (so approver never has to hunt inside a modal!)
+    if (!isCreator) {
+      const openCommentFlow = async (opt) => {
+        if (p.comment_option_id && p.comment_option_id !== opt.id) {
+          const prevOpt = (p.options || []).find(o => o.id === p.comment_option_id);
+          const ok = await uiConfirm({
+            title: 'Substituir comentário anterior?',
+            message: `Você já adicionou um comentário no modelo "${prevOpt ? prevOpt.name : 'anterior'}". Ao comentar em "${opt.name}", o comentário anterior será apagado e apenas este será mantido. Deseja continuar?`,
+            confirmText: 'Sim, substituir comentário',
+          });
+          if (!ok) return;
+        }
+        document.getElementById('paTitle').textContent = `Comentário — ${opt.name}`;
+        document.getElementById('paNameWrap').style.display = 'flex';
+        document.getElementById('paCommentWrap').style.display = 'flex';
+        document.getElementById('paCommentLabel').textContent = 'Comentário sobre este modelo';
+        document.getElementById('paName').value = p.comment_by || p.approver_name_hint || '';
+        document.getElementById('paComment').value = p.comment_option_id === opt.id ? (p.comment_text || '') : '';
+        document.getElementById('paHint').textContent = 'Este comentário ficará anexado apenas a este modelo.';
+        document.getElementById('paConfirmBtn').onclick = async () => {
+          try {
+            await doProofAction({ action: 'comment', option_id: opt.id, approver_name: document.getElementById('paName').value.trim(), comment_text: document.getElementById('paComment').value.trim() });
+            toast('Comentário anexado ao modelo!');
+          } catch (err) { toast(err.message); }
+        };
+        openModal('proofActionModal');
+      };
+      const openApproveFlow = (opt) => {
+        document.getElementById('paTitle').textContent = `Aprovar Modelo — ${opt.name}`;
+        document.getElementById('paNameWrap').style.display = 'flex';
+        document.getElementById('paCommentWrap').style.display = 'none';
+        document.getElementById('paName').value = p.approver_name_hint || '';
+        document.getElementById('paHint').textContent = 'Seu nome completo, data/hora e hash ficarão registrados. Depois clique em Enviar Modelo Aprovado.';
+        document.getElementById('paConfirmBtn').onclick = async () => {
+          try {
+            await doProofAction({ action: 'approve', option_id: opt.id, approver_name: document.getElementById('paName').value.trim() });
+            toast('Modelo aprovado! Agora clique em "Enviar Modelo Aprovado" para finalizar.');
+          } catch (err) { toast(err.message); }
+        };
+        openModal('proofActionModal');
+      };
+      document.querySelectorAll('[data-card-comment-opt]').forEach(btn => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const opt = (p.options || []).find(o => o.id === btn.dataset.cardCommentOpt);
+        if (opt) openCommentFlow(opt);
+      }));
+      document.querySelectorAll('[data-card-approve-opt]').forEach(btn => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const opt = (p.options || []).find(o => o.id === btn.dataset.cardApproveOpt);
+        if (opt) openApproveFlow(opt);
+      }));
     }
 
     document.querySelectorAll('[data-open-proof-opt]').forEach(el => el.addEventListener('click', async () => {
@@ -2433,7 +2539,7 @@ tr:hover td { background: var(--bg-subtle); }
         const username = document.getElementById('authUser').value.trim(), password = document.getElementById('authPass').value;
         if (state.authMode === 'login') await api('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password }) });
         else await api('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, display_name: document.getElementById('authDisplay').value.trim(), password }) });
-        state.caps = await api('/api/capabilities'); await loadAdminData(); render();
+        state.caps = await api('/api/capabilities'); await loadAdminData(true); render();
       } catch (err) { toast(err.message); }
     });
   }
@@ -2462,7 +2568,7 @@ tr:hover td { background: var(--bg-subtle); }
   function bindAdminEvents() {
     document.getElementById('toggleTheme')?.addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; applyTheme(); render(); });
     document.getElementById('btnLogout')?.addEventListener('click', async () => { await api('/api/auth/logout', { method: 'POST' }); state.caps.authenticated = false; render(); });
-    document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => { state.tab = btn.dataset.tab; if (state.tab !== 'batches') state.selectedBatch = null; render(); }));
+    document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => { state.tab = btn.dataset.tab; localStorage.setItem('studio_cert_tab', state.tab); if (state.tab !== 'batches') state.selectedBatch = null; render(); }));
     document.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => closeModal(btn.dataset.close)));
 
     if (state.tab === 'batches') bindBatchesEvents();
@@ -2624,6 +2730,7 @@ tr:hover td { background: var(--bg-subtle); }
   }
 
   async function refreshStudioCanvas() {
+    if (state.tab === 'studio' && state.caps.authenticated) scheduleAutoSave();
     const canvas = document.getElementById('studioCanvas');
     if (!canvas) return;
     const cert = {
@@ -2857,15 +2964,7 @@ tr:hover td { background: var(--bg-subtle); }
     document.querySelectorAll('[data-rec-del]').forEach(btn => btn.addEventListener('click', () => { state.recipients.splice(Number(btn.dataset.recDel), 1); render(); }));
     document.getElementById('btnAddRec')?.addEventListener('click', () => { state.recipients.push({ name: 'Novo Participante', doc: '', phone: '', workload: '' }); render(); });
     
-    document.getElementById('btnSaveDraft')?.addEventListener('click', async () => {
-      try {
-        await api('/api/draft', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ batch_name: state.batchName || d.course_title, reference_date_iso: state.referenceDateISO, allow_public_pdf: state.allowPublicPDF, design: d, recipients: state.recipients }),
-        });
-        toast('Progresso salvo com sucesso!');
-      } catch (err) { toast(err.message); }
-    });
+    document.getElementById('btnSaveDraft')?.addEventListener('click', () => persistDraftNow(true));
 
     document.getElementById('btnCreateProof')?.addEventListener('click', openCreateProofModal);
     document.getElementById('btnEmitBatch')?.addEventListener('click', async () => {
@@ -2912,6 +3011,7 @@ tr:hover td { background: var(--bg-subtle); }
   }
 
   let resizeTimer;
+  window.addEventListener('beforeunload', () => { if (state.tab === 'studio' && state.caps.authenticated) persistDraftNow(false); });
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
