@@ -256,8 +256,8 @@ type Proof struct {
 	ApprovedOptionID string        `json:"approved_option_id,omitempty"`
 	ApprovedBy       string        `json:"approved_by,omitempty"`
 	ApprovedAt       *time.Time    `json:"approved_at,omitempty"`
-	ApprovalSHA256   string        `json:"approval_sha256,omitempty"`
 	SentAt           *time.Time    `json:"sent_at,omitempty"`
+	ApprovalSHA256   string        `json:"approval_sha256,omitempty"`
 	CommentOptionID  string        `json:"comment_option_id,omitempty"`
 	CommentText      string        `json:"comment_text,omitempty"`
 	CommentBy        string        `json:"comment_by,omitempty"`
